@@ -66,12 +66,23 @@
   // TJK listesi gelince eski TJK kayıtlarının yerine geçer (elle ve komiserden gelenler kalır)
   function listeYukle(C) { gYaz(gOku().filter((c) => c.kaynak !== 'tjk')); cezaEkle(C); }
   const aktifCezalar = () => gOku().filter((c) => c.bit >= bugun()).sort((a, b) => (a.bit < b.bit ? -1 : 1));
+  const kisaTarih = (i) => (i ? `${+i.slice(8, 10)} ${['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'][+i.slice(5, 7) - 1]}` : '');
+  const cezaAralik = (c) => (c.bas && c.bas !== c.bit ? `${kisaTarih(c.bas)} – ${kisaTarih(c.bit)}` : kisaTarih(c.bit));
+  // sebep: kararın "…den/dan dolayı / …diğinden" kısmı; yoksa kararın kendisi
+  function sebep(c) {
+    let t = String(c.karar || '').replace(/\s+/g, ' ').trim();
+    if (!t || /cezalı jokey listesi|elle eklendi/i.test(t)) return t || '—';
+    const m = t.match(/^(.*?(?:dolayı|sebebiyle|nedeniyle|diğinden|dığından|duğundan|düğünden|tiğinden|tığından|ettiğinden|olduğundan))/i);
+    if (m && m[1].length > 12) t = m[1];
+    t = t.replace(/^\d+\.?\s*koşu(da|nun)?\s*/i, '');
+    return t.length > 160 ? t.slice(0, 158).replace(/\s+\S*$/, '') + '…' : t;
+  }
   function cezaKart() {
     const A = aktifCezalar();
     return `<section class="card" id="cezaKart"><h2>Cezalı jokeyler</h2>
       <p class="d">TJK'nın <a href="https://www.tjk.org/TR/YarisSever/Query/Page/CezaliJokey" target="_blank" rel="noopener">Cezalı Jokey</a> sayfasını açın, yer imlerindeki <b>Panele aktar</b>'a basın, sonra burada <b>TJK listesini al</b>'a basın. Komiser raporlarındaki men cezaları ve elle eklenenler de buraya düşer; ceza bitince jokey listeden çıkar.</p>
       <div class="ctl"><button type="button" class="btn" id="czAl">TJK listesini al</button><a class="btn ikincil km-yerimi" href="${e(YERIMI)}" title="Bu düğmeyi tarayıcınızın yer imleri çubuğuna sürükleyin" onclick="event.preventDefault();alert('Bu düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Sonra TJK Cezalı Jokey ya da Komiser Raporları sayfasındayken ona tıklayın.')">Panele aktar ⇢ yer imlerine sürükleyin</a></div>
-      ${A.length ? `<div class="tw"><table><thead><tr><th>Jokey</th><th>Ceza</th><th>Bitiş</th><th>Neden</th><th></th></tr></thead><tbody>${A.map((c, i) => `<tr><td><span class="isim" data-isim="${e(c.kisi)}" data-tur="jokey" role="button" tabindex="0">${e(c.kisi)}</span></td><td>${c.gun ? c.gun + ' gün' : '—'}</td><td>${trTarih(c.bit)}${c.tahmin ? ' <small class="mut" title="Raporda tarih aralığı yoktu; olay gününün ertesinden sayıldı">(tahmini)</small>' : ''}</td><td class="ceza-neden">${e(String(c.karar).slice(0, 120))}</td><td><button type="button" class="ceza-sil" data-sil="${e(c.kisi + '|' + c.bas + '|' + c.bit)}" aria-label="${e(c.kisi)} cezasını sil">✕</button></td></tr>`).join('')}</tbody></table></div>`
+      ${A.length ? `<div class="tw"><table class="ceza-tablo"><thead><tr><th>Jokey</th><th>Ceza günleri</th><th>Ceza sebebi</th><th></th></tr></thead><tbody>${A.map((c) => `<tr><td><span class="isim" data-isim="${e(c.kisi)}" data-tur="jokey" role="button" tabindex="0">${e(c.kisi)}</span></td><td class="ceza-gun"><b>${c.gun ? c.gun + ' gün' : 'Süre yok'}</b><br>${cezaAralik(c)}${c.tahmin ? ' <small class="mut" title="Raporda tarih aralığı yoktu; olay gününün ertesinden sayıldı">(tahmini)</small>' : ''}</td><td class="ceza-neden">${e(sebep(c))}</td><td><button type="button" class="ceza-sil" data-sil="${e(c.kisi + '|' + c.bas + '|' + c.bit)}" aria-label="${e(c.kisi)} cezasını sil">✕</button></td></tr>`).join('')}</tbody></table></div>`
         : '<p class="d km-bos">Şu an listede cezalı jokey yok. Akış hazırlama sayfasından komiser raporu aktarın ya da aşağıdan ekleyin.</p>'}
       <details class="km-elle"><summary>Elle ekle</summary><div class="ceza-form">
         <label>Jokey<input id="czKisi" placeholder="Örn. M.KAYA"></label>
@@ -137,7 +148,9 @@
   }
   function oneriler(sablon) {
     const A = aktifCezalar(), C = A.length ? [{kat: 'Cezalı jokey', konu: sablon === 'foto' ? 'DEĞERLENDİRME' : 'ATÇILIK HABERLERİ', goruntu: 'DSF',
-      aciklama: 'CEZALI JOKEYLER: ' + A.map((c) => `${c.kisi} (${trTarih(c.bit).slice(0, 5)} DAHİL)`).join(', '), sehir: '-', tarih: '-', kosu: '-'}] : [];
+      aciklama: 'CEZALI JOKEYLER TABLOSU', sehir: '-', tarih: '-', kosu: '-'},
+      ...A.map((c) => ({kat: 'Cezalı jokey', konu: sablon === 'foto' ? 'DEĞERLENDİRME' : 'ATÇILIK HABERLERİ', goruntu: 'DSF',
+        aciklama: BU(`${c.kisi} - ${c.gun ? c.gun + ' GÜN' : ''} (${cezaAralik(c)}) - ${sebep(c)}`).replace(/ - \(/, ' (').replace(/\s+-\s+—$/, ''), sehir: '-', tarih: '-', kosu: '-'}))] : [];
     const R = oku(), T = tablo(R); if (!T) return C;
     const O = [...C, {kat: 'Komiser raporu', konu: sablon === 'foto' ? 'DEĞERLENDİRME' : 'ATÇILIK HABERLERİ', goruntu: 'DSF', aciklama: 'KOMİSER RAPORLARI - CEZALI JOKEY TABLOSU', sehir: '-', tarih: '-', kosu: '-'}];
     for (const r of T.satir) {
