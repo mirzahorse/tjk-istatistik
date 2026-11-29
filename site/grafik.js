@@ -18,13 +18,16 @@
   // ---------- kaynaktan veri çıkar ----------
   function tabloOku(tbl) {
     const bas = [...tbl.querySelectorAll('thead th')].map((th) => th.textContent.trim());
-    const satir = [...tbl.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim()));
+    const tds = [...tbl.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')]);
+    const satir = tds.map((r) => r.map((td) => td.textContent.trim()));
+    // çok satırlı hücreler (<br>) için satır sonlu metin
+    const satirMetin = tds.map((r) => r.map((td) => { const c = td.cloneNode(true); c.querySelectorAll('br').forEach((b) => b.replaceWith('\n')); c.querySelectorAll('button').forEach((b) => b.remove()); return c.textContent.replace(/[ \t]+/g, ' ').trim(); }));
     const sayisal = bas.map((_, i) => {
       const v = satir.map((r) => r[i]).filter((x) => x && x !== '—');
       return v.length > 0 && v.filter((x) => sayi(x) !== null).length / v.length > 0.8 && bas[i] !== '#';
     });
     const etiket = bas.findIndex((_, i) => !sayisal[i] && bas[i] !== '#' && satir.some((r) => r[i]));
-    return {tur: 'tablo', bas, satir, sayisal, etiket: etiket < 0 ? 0 : etiket};
+    return {tur: 'tablo', bas, satir, satirMetin, sayisal, etiket: etiket < 0 ? 0 : etiket};
   }
   function svgOku(svg) {
     const ogeler = [...svg.querySelectorAll('rect title, circle title')];
@@ -76,6 +79,20 @@
     // pist rayı ve dipnot
     const ry = H - P - 40 * s;
     return {x: P, y: P + lg + 70 * s, w: W - 2 * P, h: ry - (P + lg + 70 * s) - 36 * s, s};
+  }
+  // metni genişliğe göre en fazla n satıra böler (son satır … ile kısalır)
+  function sar(ctx, metin, w, n) {
+    const out = [];
+    for (const par of String(metin || '').split('\n')) {
+      let sat = '';
+      for (const k of par.split(' ')) {
+        const dene = sat ? sat + ' ' + k : k;
+        if (ctx.measureText(dene).width <= w || !sat) sat = dene; else { out.push(sat); sat = k; }
+      }
+      if (sat) out.push(sat);
+    }
+    if (out.length > n) { out.length = n; out[n - 1] = kirp(ctx, out[n - 1] + ' …', w); }
+    return out.map((x) => (ctx.measureText(x).width > w ? kirp(ctx, x, w) : x));
   }
   function yuvarlak(ctx, x, y, w, h, r) {
     r = Math.min(r, h / 2, w / 2); ctx.beginPath();
@@ -144,6 +161,7 @@
   // veriye bakıp en uygun görünümü seçer
   function otomatik(d) {
     const v = d.veri, n = v.length;
+    if (d.M) return 'metin';
     if (d.tiles) return n === 1 ? 'tek' : 'kart';
     if (n === 1) return 'tek';
     if (n <= 4) return 'kart';
@@ -160,6 +178,7 @@
       const f = v[0].v - v[1].v;
       if (/₺|mn|TL/.test(v[0].metin) || !isFinite(f)) return `Zirvede ${v[0].k}`;
       const yz = /%/.test(v[0].metin);
+      if (!f) { const es = v.filter((x) => x.v === v[0].v).map((x) => x.k); return `Zirvede ${es.length > 3 ? es.slice(0, 3).join(', ') + ` ve ${es.length - 3} isim daha` : es.join(' ve ')} berabere (${v[0].metin})`; }
       return `Zirvede ${v[0].k}. İkinciyle arasındaki fark: ${new Intl.NumberFormat('tr-TR', {maximumFractionDigits: 1}).format(Math.abs(f))}${yz ? ' puan' : ''}`;
     }
     const enb = v.reduce((a, b) => (b.v > a.v ? b : a)), enk = v.reduce((a, b) => (b.v < a.v ? b : a));
@@ -178,8 +197,16 @@
       let fs = (buyuk ? 60 : 38) * s; ctx.fillStyle = RENK.fg;
       do { ctx.font = `600 ${Math.round(fs)}px Inter, sans-serif`; fs -= 2 * s; } while (ctx.measureText(d.k).width > w - 2 * p && fs > 18 * s);
       ctx.fillText(d.k, x + p, y + p + (buyuk ? 52 : 38) * s);
+      let ustSinir = y + p + (buyuk ? 52 : 38) * s + fs;
+      if (d.alt) {
+        const af = Math.round((buyuk ? 26 : 21) * s); ctx.font = `600 ${af}px Inter, sans-serif`; ctx.fillStyle = RENK.mut;
+        const ls = sar(ctx, d.alt.replace(/ · /g, '   '), w - 2 * p, buyuk ? 2 : 1);
+        ls.forEach((l, i) => ctx.fillText(l, x + p, ustSinir + (buyuk ? 22 : 14) * s + i * af * 1.35));
+        ustSinir += (buyuk ? 22 : 14) * s + ls.length * af * 1.35;
+      }
       ctx.textBaseline = 'alphabetic';
-      let vs = Math.min((buyuk ? 170 : 92) * s, h * (buyuk ? 0.42 : 0.4));
+      const yer = y + h - p - (birim ? 34 * s : 0) - ustSinir - 10 * s;
+      let vs = Math.max(24 * s, Math.min((buyuk ? 170 : 92) * s, h * (buyuk ? 0.42 : 0.4), yer / 0.74));
       do { ctx.font = `600 ${Math.round(vs)}px Inter, sans-serif`; vs -= 3 * s; } while (ctx.measureText(d.metin).width > w - 2 * p && vs > 24 * s);
       ctx.fillStyle = sira === 1 ? RENK.yesil : RENK.fg; ctx.fillText(d.metin, x + p, y + h - p - (birim ? 34 * s : 0));
       if (birim) { ctx.fillStyle = RENK.mut; ctx.font = `600 ${Math.round(24 * s)}px Inter, sans-serif`; ctx.fillText(birim, x + p, y + h - p); }
@@ -191,8 +218,11 @@
         const yy = y + i * sh + sh / 2; ctx.textBaseline = 'middle';
         if (i) { ctx.fillStyle = RENK.line; ctx.fillRect(x, y + i * sh, w, 2 * s); }
         ctx.fillStyle = RENK.mut; ctx.font = `600 ${fs}px Inter, sans-serif`; ctx.textAlign = 'left'; ctx.fillText((bas + i) + '.', x, yy);
-        ctx.fillStyle = 'rgba(238,242,246,.9)'; ctx.font = `600 ${fs}px Inter, sans-serif`; ctx.fillText(kirp(ctx, d.k, w * 0.62), x + 62 * s, yy);
+        const ikili = d.alt && sh >= 64 * s;
+        ctx.fillStyle = 'rgba(238,242,246,.9)'; ctx.font = `600 ${fs}px Inter, sans-serif`; ctx.fillText(kirp(ctx, d.k, w * 0.62), x + 62 * s, ikili ? yy - fs * 0.42 : yy);
+        if (ikili) { ctx.fillStyle = RENK.mut; ctx.font = `600 ${Math.round(fs * 0.66)}px Inter, sans-serif`; ctx.fillText(kirp(ctx, d.alt, w * 0.62), x + 62 * s, yy + fs * 0.55); }
         ctx.textAlign = 'right'; ctx.fillStyle = RENK.fg; ctx.font = `600 ${fs}px Inter, sans-serif`; ctx.fillText(d.metin, x + w, yy);
+        if (d.alt && !ikili) satirAyrinti(d, x + 62 * s, x + w - ctx.measureText(d.metin).width - 24 * s, yy, fs);
         ctx.textAlign = 'left';
       });
       ctx.textBaseline = 'alphabetic';
@@ -360,6 +390,14 @@
     });
     ctx.textBaseline = 'alphabetic';
   }
+  // tek satırlık listede ayrıntıyı adla değer arasına, değere yaslı yazar
+  function satirAyrinti(d, sol, sag, y, fs) {
+    const s0 = ctx0; if (!s0) return;
+    const f = Math.round(fs * 0.7); s0.font = `600 ${f}px Inter, sans-serif`; s0.fillStyle = RENK.mut; s0.textAlign = 'right';
+    const w = sag - sol - 30 * (f / 21); if (w < 60) return;
+    s0.fillText(kirp(s0, d.alt, w), sag, y);
+  }
+  let ctx0 = null;
   function listeCiz(ctx, A, veri) {
     const s = A.s, n = veri.length, satirH = Math.min(A.h / n, 92 * s), fs = Math.round(Math.min(34 * s, satirH * 0.46));
     const y0 = A.y + (A.h - satirH * n) / 2;
@@ -370,9 +408,13 @@
       ctx.font = `600 ${fs}px Inter, sans-serif`; ctx.fillStyle = i === 0 ? RENK.yesil : RENK.mut; ctx.textAlign = 'left';
       ctx.fillText(String(i + 1), A.x, orta);
       ctx.fillStyle = i === 0 ? RENK.fg : 'rgba(238,242,246,.88)'; ctx.font = `600 ${fs}px Inter, sans-serif`;
-      ctx.fillText(kirp(ctx, d.k, A.w * 0.62), A.x + 80 * s, orta);
+      const ikili = d.alt && satirH >= 64 * s;
+      ctx.fillText(kirp(ctx, d.k, A.w * 0.62), A.x + 80 * s, ikili ? orta - fs * 0.42 : orta);
+      if (ikili) { ctx.fillStyle = RENK.mut; ctx.font = `600 ${Math.round(fs * 0.66)}px Inter, sans-serif`; ctx.fillText(kirp(ctx, d.alt, A.w * 0.62), A.x + 80 * s, orta + fs * 0.58); }
+      const adSon = A.x + 80 * s + ctx.measureText(kirp(ctx, d.k, A.w * 0.62)).width;
       ctx.textAlign = 'right'; ctx.fillStyle = i === 0 ? RENK.yesil : RENK.fg; ctx.font = `600 ${Math.round(fs * 1.12)}px Inter, sans-serif`;
       ctx.fillText(d.metin, A.x + A.w, orta);
+      if (d.alt && !ikili) satirAyrinti(d, adSon, A.x + A.w - ctx.measureText(d.metin).width - 32 * s, orta, fs);
     });
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
@@ -399,12 +441,51 @@
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
 
+  // sayısız tablo (ör. cezalı jokeyler): her satır bir şerit, ilk sütun büyük, diğerleri sarılarak
+  function metinCiz(ctx, A, M) {
+    const s = A.s, sut = M.bas.map((_, i) => i).filter((i) => M.satir.some((r) => r[i]));
+    const n = M.satir.length; if (!n) return;
+    const ustH = 46 * s, bos = 16 * s, satH = Math.min((A.h - ustH) / n - bos, 170 * s);
+    const ort = sut.map((i) => M.satir.reduce((a, r) => a + Math.min(String(r[i] || '').length, 90), 0) / n);
+    const ilkW = A.w * 0.26, kalan = A.w - ilkW - 40 * s * (sut.length - 1), topOrt = ort.slice(1).reduce((a, b) => a + b, 0) || 1;
+    const gen = sut.map((_, k) => (k === 0 ? ilkW : Math.max(kalan * 0.22, kalan * ort[k] / topOrt)));
+    const fark = gen.reduce((a, b) => a + b, 0) + 40 * s * (sut.length - 1) - A.w; if (fark > 0) gen[gen.length - 1] -= fark;
+    const xs = []; let x = A.x; gen.forEach((g) => { xs.push(x); x += g + 40 * s; });
+    ctx.textBaseline = 'top'; ctx.fillStyle = RENK.mut; ctx.font = `600 ${Math.round(24 * s)}px Inter, sans-serif`;
+    sut.forEach((i, k) => ctx.fillText(kirp(ctx, M.bas[i], gen[k]), xs[k] + (k ? 0 : 28 * s), A.y));
+    const fs = Math.round(Math.min(34 * s, satH * 0.2)), fk = Math.round(Math.min(46 * s, satH * 0.28));
+    M.satir.forEach((r, j) => {
+      const y = A.y + ustH + j * (satH + bos);
+      ctx.fillStyle = 'rgba(238,242,246,.04)'; yuvarlak(ctx, A.x, y, A.w, satH, 18 * s); ctx.fill();
+      ctx.fillStyle = j === 0 ? RENK.yesil : 'rgba(0,241,52,.45)'; ctx.fillRect(A.x, y + 18 * s, 6 * s, satH - 36 * s);
+      const satirSay = Math.max(1, Math.floor((satH - 40 * s) / (fs * 1.32)));
+      sut.forEach((i, k) => {
+        const yx = xs[k] + (k ? 0 : 28 * s), w = gen[k] - (k ? 0 : 28 * s);
+        if (k === 0) {
+          ctx.font = `600 ${fk}px Inter, sans-serif`; ctx.fillStyle = RENK.fg;
+          sar(ctx, r[i], w, 2).forEach((l, q) => ctx.fillText(l, yx, y + 22 * s + q * fk * 1.2));
+        } else {
+          const par = String(r[i] || '').split('\n');
+          let yy = y + 24 * s;
+          par.forEach((pp, q) => {
+            ctx.font = `600 ${q === 0 && par.length > 1 ? Math.round(fs * 1.12) : fs}px Inter, sans-serif`;
+            ctx.fillStyle = q === 0 ? RENK.fg : RENK.mut;
+            const ls = sar(ctx, pp, w, Math.max(1, satirSay - (yy - y - 24 * s) / (fs * 1.32)));
+            ls.forEach((l) => { if (yy + fs < y + satH - 12 * s) { ctx.fillText(l, yx, yy); yy += fs * 1.32; } });
+          });
+        }
+      });
+    });
+    ctx.textBaseline = 'alphabetic';
+  }
+
   async function ciz(canvas, ayar) {
     const [W, H] = BOYUT[ayar.boyut];
     canvas.width = W; canvas.height = H;
     try { await Promise.all([document.fonts.load('600 60px Inter')]); } catch (err) {}
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d'); ctx0 = ctx;
     const A = zemin(ctx, W, H, ayar.baslik, ayar.alt);
+    if (ayar.gorunum === 'metin' && ayar.M) { metinCiz(ctx, A, ayar.M); return; }
     if (!ayar.veri.length && !(ayar.gorunum === 'tablo' && ayar.T)) { ctx.fillStyle = RENK.mut; ctx.font = `600 ${32 * A.s}px Inter, sans-serif`; ctx.fillText('Bu seçimle çizilecek veri yok.', A.x, A.y + 60 * A.s); return; }
     const g = ayar.gorunum, yz = yorum(ayar, g);
     if (yz) { A.h -= 64 * A.s; ctx.fillStyle = RENK.fg; ctx.font = `600 ${Math.round(28 * A.s)}px Inter, sans-serif`; ctx.fillText(kirp(ctx, yz, A.w), A.x, A.y + A.h + 52 * A.s); }
@@ -418,7 +499,7 @@
   }
 
   // ---------- pencere ----------
-  const GORUNUM = [['oto', 'Otomatik'], ['podyum', 'Podyum (ilk üç öne çıkar)'], ['yatay', 'Çubuk'], ['dikey', 'Sütun'], ['cizgi', 'Çizgi'], ['kart', 'Sayı kartları'], ['tek', 'Tek büyük sayı'], ['liste', 'Sıralı liste (sadece rakamlar)'], ['tablo', 'Tablo']];
+  const GORUNUM = [['oto', 'Otomatik'], ['podyum', 'Podyum (ilk üç öne çıkar)'], ['yatay', 'Çubuk'], ['dikey', 'Sütun'], ['cizgi', 'Çizgi'], ['kart', 'Sayı kartları'], ['tek', 'Tek büyük sayı'], ['liste', 'Sıralı liste (sadece rakamlar)'], ['tablo', 'Tablo'], ['metin', 'Kartlı liste (yazılı)']];
   function ac(kart, baslikVer, altVer) {
     const K = kaynaklar(kart); if (!K.length) return;
     const baslik0 = baslikVer || kart.querySelector('h2')?.textContent.trim() || 'TJK istatistikleri';
@@ -446,7 +527,10 @@
       if (k.el.tagName !== 'TABLE') { alan.innerHTML = ''; return; }
       const T = tabloOku(k.el);
       const sayiSut = T.bas.map((b, i) => [b, i]).filter(([, i]) => T.sayisal[i]);
-      if (!sayiSut.length) { alan.innerHTML = '<p class="d">Bu tabloda grafiğe çevrilecek sayı sütunu yok.</p>'; return; }
+      if (!sayiSut.length) {
+        alan.innerHTML = `<label>Kaç satır<select id="pgAdet">${[3, 4, 5, 6, 8].map((n) => `<option${n === Math.min(5, T.satir.length) ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+        alan.querySelectorAll('select').forEach((x) => x.addEventListener('change', yenile)); return;
+      }
       const varsayilan = (sayiSut.find(([b]) => /1\.|birincilik|kazan/i.test(b)) || sayiSut[0])[1];
       alan.innerHTML = `<label>İsim sütunu<select id="pgEtiket">${T.bas.map((b, i) => (T.sayisal[i] ? '' : `<option value="${i}"${i === T.etiket ? ' selected' : ''}>${e(b || 'Sütun ' + (i + 1))}</option>`)).join('')}</select></label>
         <label>Değer sütunu<select id="pgDeger">${sayiSut.map(([b, i]) => `<option value="${i}"${i === varsayilan ? ' selected' : ''}>${e(b)}</option>`).join('')}</select></label>
@@ -463,8 +547,18 @@
         const S = svgOku(k.el); return {veri: S.veri, bicim: S.bicim};
       }
       const T = tabloOku(k.el), ei = +($('pgEtiket')?.value ?? T.etiket), di = +($('pgDeger')?.value ?? -1);
+      if (!T.sayisal.some(Boolean)) {
+        const adet = +($('pgAdet')?.value || 5);
+        return {veri: [], M: {bas: T.bas, satir: T.satirMetin.filter((r) => r.some(Boolean)).slice(0, adet)}};
+      }
       if (di < 0) return {veri: [], bicim: 'yatay'};
-      let v = T.satir.map((r) => ({k: r[ei] || '', metin: r[di], v: sayi(r[di])})).filter((x) => x.v !== null && x.k);
+      // ayrıntı: diğer sütunlardan en fazla üçü ("312 start · %21,5 kazanma")
+      const KISA = {'Start': 'start', 'Koşu': 'koşu', '1.lik': 'birincilik', '1.': 'birincilik', '2.': 'ikincilik', '3.': 'üçüncülük', 'Kazanma': 'kazanma', 'Kazanma %': 'kazanma', 'İlk 3': 'ilk üç', 'İlk üç %': 'ilk üç', 'Tabela %': 'tabela'};
+      const ekSut = T.bas.map((b, i) => i).filter((i) => i !== ei && i !== di && T.bas[i] && T.bas[i] !== '#' && T.satir.some((r) => r[i] && r[i] !== '—')).sort((a, b) => T.sayisal[b] - T.sayisal[a]).slice(0, 3);
+      const ayrinti = (r) => ekSut.map((i) => { const b = T.bas[i], c = r[i]; if (!c || c === '—') return ''; return T.sayisal[i] ? (/%|₺/.test(c) || /yıl|yaş/i.test(b) ? `${c} ${(KISA[b] || b).toLocaleLowerCase('tr').replace(/ %$/, '')}`.replace(/^(%[\d,]+) kazanma$/, '$1 kazanma') : `${c} ${(KISA[b] || b).toLocaleLowerCase('tr')}`) : c; }).filter(Boolean).join(' · ');
+      const si = T.bas.findIndex((b) => /^(start|koşu)$/i.test(b)), yzVar = T.bas.some((b) => /kazanma/i.test(b));
+      const kazYuzde = (r) => (si >= 0 && !yzVar && /^1\.|birincilik/i.test(T.bas[di]) && sayi(r[si]) ? ` · %${new Intl.NumberFormat('tr-TR', {maximumFractionDigits: 1}).format(100 * sayi(r[di]) / sayi(r[si]))} kazanma` : '');
+      let v = T.satir.map((r) => ({k: r[ei] || '', metin: r[di], v: sayi(r[di]), alt: (ayrinti(r) + kazYuzde(r)).replace(/^ · /, '')})).filter((x) => x.v !== null && x.k);
       const sirali = $('pgSirala')?.checked;
       if (sirali) v.sort((a, b) => b.v - a.v);
       const adet = +($('pgAdet')?.value || 10);
@@ -480,6 +574,8 @@
       const ad = (v) => GORUNUM.find((x) => x[0] === v)[1];
       $('pgGorunum').options[0].textContent = `Otomatik (${ad(oto).replace(/ \(.*/, '')})`;
       $('pgGorunum').querySelector('option[value=tablo]').hidden = !d.T;
+      $('pgGorunum').querySelector('option[value=metin]').hidden = !d.M;
+      if (d.M) { $('pgGorunum').value = 'oto'; [...$('pgGorunum').options].forEach((o) => { o.hidden = !['oto', 'metin'].includes(o.value); }); }
       await ciz($('pgTuval'), {...d, gorunum: sec === 'oto' || (sec === 'tablo' && !d.T) ? oto : sec, baslik: $('pgBaslik').value, alt: $('pgAlt').value, boyut: $('pgBoyut').value});
     }
     const kapat = () => { p.remove(); document.removeEventListener('keydown', esc); };
@@ -509,6 +605,6 @@
   new MutationObserver(() => { clearTimeout(bekle); bekle = setTimeout(dugmeEkle, 60); }).observe(document.getElementById('icerik'), {childList: true, subtree: true});
   dugmeEkle();
   // grafiğe çevrilebilecek bir tablo/grafik var mı? (sohbet asistanı kullanır)
-  const uygun = (el) => kaynaklar(el).some((k) => k.el.tagName !== 'TABLE' || tabloOku(k.el).sayisal.some(Boolean));
+  const uygun = (el) => kaynaklar(el).some((k) => k.el.tagName !== 'TABLE' || tabloOku(k.el).sayisal.some(Boolean));  // sohbet: yalnızca sayılı kaynaklar
   window.tjkGrafik = {ac, sayi, uygun, profil: profilAc, _: {RENK, BOYUT, zemin, yuvarlak, kirp, indir}};
 })();
