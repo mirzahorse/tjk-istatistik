@@ -96,7 +96,10 @@ def main():
     ap.add_argument("--program", default="", help="önümüzdeki günlerin programını (deklare) bu klasöre indir")
     ap.add_argument("--kayit", default="", help="önümüzdeki günlerin kayıtlarını bu klasöre indir")
     ap.add_argument("--ornek", action="store_true", help="--yil ile: yalnızca birkaç günü dene (yıl var mı keşfi)")
+    ap.add_argument("--sehir", default="", help="yalnızca bu hipodromu indir (ör. İzmir)")
     a = ap.parse_args()
+    if a.sehir:
+        HIPODROMLAR[:] = [h for h in HIPODROMLAR if h == a.sehir] or [a.sehir]
     os.makedirs(a.klasor, exist_ok=True)
 
     # bağlantı testi: bilinen bir dosyayı her seferinde gerçekten indirmeyi dener

@@ -1,0 +1,16 @@
+name: hipodrom-jokey
+on:
+  workflow_dispatch:
+    inputs:
+      sehir: {default: "İzmir"}
+      yillar: {default: "2021 2022 2023 2024 2025"}
+jobs:
+  h:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: for Y in ${{ inputs.yillar }}; do python3 tjk_indir.py --yil $Y --sehir "${{ inputs.sehir }}" --klasor eski | tail -2; done
+      - run: python3 hipodrom_jokey.py "${{ inputs.sehir }}" eski veri
+      - uses: actions/upload-artifact@v4
+        with: {name: hipodrom-jokey, path: "*_jokey.json"}
