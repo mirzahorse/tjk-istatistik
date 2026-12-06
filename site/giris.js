@@ -4,6 +4,17 @@
 // Şifre hiçbir yere gönderilmez; çözme tamamen tarayıcıda yapılır.
 (() => {
   const SAKLA = 'tjk_ozel_v2', SAKLA_AD = 'tjk_ad_v1';
+  // "Panele aktar" yer iminden gelen veri (#aktar=…): adres çubuğundan hemen silinir, girişten sonra komiser.js işler.
+  // Bu sekmeye ad verilir; yer imi bir dahaki sefere yeni sekme açmak yerine bu sekmeyi kullanır.
+  window.name = 'tjkEditorPaneli';
+  function aktarYakala() {
+    if (!location.hash.startsWith('#aktar=')) return false;
+    try { sessionStorage.setItem('tjk_aktar', decodeURIComponent(location.hash.slice(7))); } catch (err) {}
+    history.replaceState(null, '', location.pathname + location.search + '#genel');
+    return true;
+  }
+  aktarYakala();
+  window.addEventListener('hashchange', () => { if (aktarYakala()) window.dispatchEvent(new Event('tjk-aktar')); });
   // Giriş kaydı: Google E-Tablo'ya bağlı Apps Script adresi (boşsa kayıt tutulmaz)
   const IZLEME_URL = '';
   let kullanici = '';

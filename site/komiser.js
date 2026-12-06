@@ -8,7 +8,10 @@
   const CEZA = /ceza|men|mahrum|ihtar|uyar|diskalif|protesto|itiraz|distanse|soruştur|savunma|disiplin/i;
 
   // yer imi: sayfadaki tabloları JSON olarak panoya kopyalar
-  const YERIMI = `javascript:(()=>{const t=[...document.querySelectorAll('table')].map(x=>({bas:[...x.querySelectorAll('thead th')].map(h=>h.innerText.trim()),satir:[...x.querySelectorAll('tbody tr')].map(r=>[...r.children].map(c=>c.innerText.trim().replace(/\\s+/g,' ')))})).filter(x=>x.satir.length);const b=[...document.querySelectorAll('h1,h2,h3')].map(h=>h.innerText.trim()).filter(Boolean).slice(0,3).join(' · ');const s=[...document.querySelectorAll('select')].map(x=>x.options[x.selectedIndex]?.text).filter(Boolean).join(' · ');const v=JSON.stringify({k:'tjk-komiser',url:location.href,zaman:new Date().toISOString(),baslik:b,secim:s,tablolar:t});const n=t.reduce((a,x)=>a+x.satir.length,0);const ok=()=>alert('Editör Paneli: '+n+' satır kopyalandı. Panelde Akış Hazırlama → Komiser raporunu al.');if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(ok,()=>prompt('Kopyalayın (Ctrl/Cmd+C):',v))}else{prompt('Kopyalayın (Ctrl/Cmd+C):',v)}})();`;
+  // yer imi: sayfadaki tabloları toplar, paneli (açıksa aynı sekmede) açar ve veriyi adres çubuğundaki # ile iletir;
+  // veri sunucuya gitmez. Ayrıca yedek olarak panoya da kopyalar.
+  const PANEL = location.origin + location.pathname;
+  const YERIMI = `javascript:(()=>{const t=[...document.querySelectorAll('table')].map(x=>({bas:[...x.querySelectorAll('thead th')].map(h=>h.innerText.trim()),satir:[...x.querySelectorAll('tbody tr')].map(r=>[...r.children].map(c=>c.innerText.trim().replace(/\\s+/g,' ')))})).filter(x=>x.satir.length);if(!t.length){alert('Editör Paneli: bu sayfada tablo bulunamadı.');return}const b=[...document.querySelectorAll('h1,h2,h3')].map(h=>h.innerText.trim()).filter(Boolean).slice(0,3).join(' · ');const s=[...document.querySelectorAll('select')].map(x=>x.options[x.selectedIndex]?.text).filter(Boolean).join(' · ');const v=JSON.stringify({k:'tjk-komiser',url:location.href,zaman:new Date().toISOString(),baslik:b,secim:s,tablolar:t});try{navigator.clipboard&&navigator.clipboard.writeText(v).catch(()=>{})}catch(e){}const w=window.open('${PANEL}#aktar='+encodeURIComponent(v),'tjkEditorPaneli');if(!w)prompt('Açılır pencere engellendi. Metni kopyalayıp panele yapıştırın:',v)})();`;
 
   // ---------- cezalı jokeyler: aktarılan raporlardan biriken "men" cezaları + elle girilenler ----------
   const GECMIS = 'tjk_cezalar_v1';
@@ -80,8 +83,8 @@
   function cezaKart() {
     const A = aktifCezalar();
     return `<section class="card" id="cezaKart"><h2>Cezalı jokeyler</h2>
-      <p class="d">TJK'nın <a href="https://www.tjk.org/TR/YarisSever/Query/Page/CezaliJokey" target="_blank" rel="noopener">Cezalı Jokey</a> sayfasını açın, yer imlerindeki <b>Panele aktar</b>'a basın, sonra burada <b>TJK listesini al</b>'a basın. Komiser raporlarındaki men cezaları ve elle eklenenler de buraya düşer; ceza bitince jokey listeden çıkar.</p>
-      <div class="ctl"><button type="button" class="btn" id="czAl">TJK listesini al</button><a class="btn ikincil km-yerimi" href="${e(YERIMI)}" title="Bu düğmeyi tarayıcınızın yer imleri çubuğuna sürükleyin" onclick="event.preventDefault();alert('Bu düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Sonra TJK Cezalı Jokey ya da Komiser Raporları sayfasındayken ona tıklayın.')">Panele aktar ⇢ yer imlerine sürükleyin</a></div>
+      <p class="d">TJK'nın <a href="https://www.tjk.org/TR/YarisSever/Query/Page/CezaliJokey" target="_blank" rel="noopener">Cezalı Jokey</a> sayfasını açın ve yer imlerindeki <b>Panele aktar</b>'a basın; liste bu panele kendiliğinden gelir. Komiser raporlarındaki men cezaları ve elle eklenenler de buraya düşer; ceza bitince jokey listeden çıkar.</p>
+      <div class="ctl"><button type="button" class="btn ikincil" id="czAl" title="Yer imi panoya kopyaladıysa buradan da alınabilir">Panodan al</button><a class="btn ikincil km-yerimi" href="${e(YERIMI)}" title="Bu düğmeyi tarayıcınızın yer imleri çubuğuna sürükleyin" onclick="event.preventDefault();alert('Bu düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Sonra TJK Cezalı Jokey ya da Komiser Raporları sayfasındayken ona tıklayın.')">Panele aktar ⇢ yer imlerine sürükleyin</a></div>
       ${A.length ? `<div class="tw"><table class="ceza-tablo"><thead><tr><th>Jokey</th><th>Ceza günleri</th><th>Ceza sebebi</th><th></th></tr></thead><tbody>${A.map((c) => `<tr><td><span class="isim" data-isim="${e(c.kisi)}" data-tur="jokey" role="button" tabindex="0">${e(c.kisi)}</span></td><td class="ceza-gun"><b>${c.gun ? c.gun + ' gün' : 'Süre yok'}</b><br>${cezaAralik(c)}${c.tahmin ? ' <small class="mut" title="Raporda tarih aralığı yoktu; olay gününün ertesinden sayıldı">(tahmini)</small>' : ''}</td><td class="ceza-neden">${e(sebep(c))}</td><td><button type="button" class="ceza-sil" data-sil="${e(c.kisi + '|' + c.bas + '|' + c.bit)}" aria-label="${e(c.kisi)} cezasını sil">✕</button></td></tr>`).join('')}</tbody></table></div>`
         : '<p class="d km-bos">Şu an listede cezalı jokey yok. Akış hazırlama sayfasından komiser raporu aktarın ya da aşağıdan ekleyin.</p>'}
       <details class="km-elle"><summary>Elle ekle</summary><div class="ceza-form">
@@ -168,10 +171,10 @@
     const ne = (z) => { const t = new Date(z); return `${t.toLocaleDateString('tr-TR')} ${t.toLocaleTimeString('tr-TR', {hour: '2-digit', minute: '2-digit'})}`; };
     return `<section class="card" id="komiserKart">
       <h2>Komiser raporu</h2>
-      <p class="d">TJK'nın <a href="https://www.tjk.org/TR/YarisSever/Query/Page/KomiserRaporlari" target="_blank" rel="noopener">Komiser Raporları</a> sayfasını açın, yer imlerindeki <b>Panele aktar</b> düğmesine basın, sonra burada <b>Komiser raporunu al</b>'a basın. Ceza ve protestolar sağdaki önerilere düşer.</p>
+      <p class="d">TJK'nın <a href="https://www.tjk.org/TR/YarisSever/Query/Page/KomiserRaporlari" target="_blank" rel="noopener">Komiser Raporları</a> sayfasını açın ve yer imlerindeki <b>Panele aktar</b> düğmesine basın; rapor bu panele kendiliğinden gelir. Ceza ve protestolar sağdaki önerilere düşer.</p>
       <div class="ctl">
         <button type="button" class="btn" id="kmAl">Komiser raporunu al</button>
-        <a class="btn ikincil km-yerimi" href="${e(YERIMI)}" title="Bu düğmeyi tarayıcınızın yer imleri çubuğuna sürükleyin" onclick="event.preventDefault();alert('Bu düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Sonra TJK Komiser Raporları ya da Cezalı Jokey sayfasındayken ona tıklayın.')">Panele aktar ⇢ yer imlerine sürükleyin</a>
+        <a class="btn ikincil km-yerimi" href="${e(YERIMI)}" title="Bu düğmeyi tarayıcınızın yer imleri çubuğuna sürükleyin" onclick="event.preventDefault();alert('Bu düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Sonra TJK Cezalı Jokey ya da Komiser Raporları sayfasındayken ona tıklayın; liste panele kendiliğinden gelir.')">Panele aktar ⇢ yer imlerine sürükleyin</a>
         ${R ? '<button type="button" class="btn ikincil" id="kmSil">Raporu kaldır</button>' : ''}
       </div>
       <details class="km-elle"><summary>Pano izni yoksa: elle yapıştır</summary><textarea id="kmMetin" rows="4" placeholder="Yer iminin gösterdiği metni ya da TJK sayfasından kopyaladığınız tabloyu buraya yapıştırın"></textarea><button type="button" class="btn ikincil" id="kmYapistir">Yapıştırılanı al</button></details>
@@ -197,6 +200,29 @@
     $('kmYapistir')?.addEventListener('click', () => al($('kmMetin').value));
     $('kmSil')?.addEventListener('click', () => { try { localStorage.removeItem(ANAHTAR); } catch (err) {} yenile(); });
   }
-  window.tjkKomiser = {kart, bagla, oneriler, coz, cezaKart, cezaBagla, cezaYerlestir, aktifCezalar};
+  // yer iminden gelen veri: giris.js #aktar=… kısmını sessionStorage'a alır; burada işlenir
+  function bildir(metin) {
+    const b = document.createElement('div'); b.className = 'aktar-bildirim'; b.setAttribute('role', 'status'); b.textContent = metin;
+    document.body.appendChild(b); setTimeout(() => b.classList.add('git'), 3800); setTimeout(() => b.remove(), 4400);
+  }
+  function aktarIsle() {
+    let metin = null;
+    try { metin = sessionStorage.getItem('tjk_aktar'); sessionStorage.removeItem('tjk_aktar'); } catch (err) {}
+    if (!metin) return;
+    const R = coz(metin), git = (t) => document.querySelector(`#sekmeler button[data-tab="${t}"]`)?.click();
+    if (R && listeMi(R)) {
+      const C = listeCikar(R);
+      if (!C.length) { bildir('Cezalı jokey listesi okunamadı.'); return; }
+      listeYukle(C); git('genel'); cezaYerlestir();
+      bildir(`${C.length} cezalı jokey listeye alındı.`);
+      document.getElementById('cezaKart')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+    } else if (R && tablo(R)) {
+      yaz(R); const C = cezaCikar(R); cezaEkle(C); git('akis');
+      bildir(`Komiser raporu alındı (${tablo(R).satir.length} satır${C.length ? `, ${C.length} men cezası listeye eklendi` : ''}).`);
+    } else bildir('Gelen veri okunamadı.');
+  }
+  window.addEventListener('tjk-aktar', aktarIsle);
+  window.tjkKomiser = {kart, bagla, oneriler, coz, cezaKart, cezaBagla, cezaYerlestir, aktifCezalar, aktarIsle};
+  setTimeout(aktarIsle, 0);
   if (document.getElementById('pist')) cezaYerlestir();
 })();
