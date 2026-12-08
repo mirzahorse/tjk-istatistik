@@ -1,0 +1,15 @@
+name: aygir-buyuk-kosu
+on:
+  workflow_dispatch:
+    inputs:
+      yil: {default: "2025"}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tjk_indir.py --yil ${{ inputs.yil }} --klasor eski | tail -3
+      - run: python3 aygir_buyuk.py eski > aygir_${{ inputs.yil }}.json && ls -la aygir_*.json
+      - uses: actions/upload-artifact@v4
+        with: {name: aygir, path: "aygir_*.json"}
